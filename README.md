@@ -57,7 +57,7 @@ flowchart LR
 - [x] Day 4: Terraform for VPC, EKS (spot nodes) and RDS
 - [x] Day 5: Secrets Manager + External Secrets Operator
 - [x] Day 6: Reusable Helm chart + ArgoCD app-of-apps
-- [ ] Day 7: ALB Ingress, custom domain, end-to-end test
+- [x] Day 7: Public ALB with path-based routing via AWS Load Balancer Controller (HTTPS + custom domain pending domain verification)
 
 ### Week 2: DevSecOps with GitLab CI
 - [ ] Day 8: Local minikube + ArgoCD, repo moved to GitLab
@@ -307,6 +307,28 @@ kubectl port-forward -n platform svc/users-service 9001:80 &
 kubectl port-forward -n platform svc/notes-service 9002:80 &
 kubectl port-forward -n platform svc/notifications-service 9003:80 &
 ```
+
+---
+
+## Public Access (ALB Ingress)
+
+The **AWS Load Balancer Controller** watches Kubernetes Ingresses and creates a real AWS Application Load Balancer from them. Both public services share **one ALB** through an Ingress group, with **path-based routing**:
+
+| Path | Routed to | Public? |
+|------|-----------|---------|
+| `/register`, `/login` | users-service | Yes |
+| `/notes`, `/notes/{id}` | notes-service | Yes (JWT required) |
+| `/events` | notifications-service | **No.** There's no ALB rule, so it's reachable only inside the cluster |
+
+**Design decisions:**
+- **One ALB for all services** (`alb.ingress.kubernetes.io/group.name`), so there's one load balancer to pay for instead of one per service
+- **`target-type: ip`:** the ALB sends traffic straight to pod IPs, skipping an extra hop through the nodes
+- **Least-privilege controller:** its IAM role (IRSA) can be used only by the `aws-load-balancer-controller` service account
+- **HTTPS-ready:** setting `ingress.host` and `ingress.certificateArn` in the values files adds an HTTPS listener with an HTTP-to-HTTPS redirect, with no template changes
+
+**Verified from the public internet:** `/notes` without a token returns **401** (reaches the service and its JWT check), `/events` returns **404** (internal service not exposed), and register, login and create note all succeed through the ALB.
+
+**Teardown:** the ALB is created by the controller, not Terraform, so it must be removed first, or `terraform destroy` gets stuck on the VPC. `scripts/teardown.sh` handles this: it stops ArgoCD, deletes the Ingresses, waits until AWS confirms the ALB is gone, then runs `terraform destroy`.
 
 ---
 
