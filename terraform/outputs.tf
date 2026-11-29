@@ -25,3 +25,12 @@ output "eso_role_arn" {
 output "jwt_secret_name" {
   value = aws_secretsmanager_secret.jwt.name
 }
+
+
+output "lbc_role_arn" {
+  value = module.lbc_irsa.iam_role_arn
+}
+
+output "vpc_id" {
+  value = module.vpc.vpc_id
+}

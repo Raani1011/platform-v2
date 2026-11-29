@@ -28,3 +28,11 @@ resources:
   limits:
     cpu: 250m
     memory: 256Mi
+
+# Public access through the shared ALB (AWS Load Balancer Controller)
+ingress:
+  enabled: false
+  groupName: platform-v2   # every Ingress in this group shares ONE ALB
+  host: ""                 # e.g. api.notesapi-raani.online (empty = any host)
+  certificateArn: ""       # ACM certificate; empty = HTTP only
+  paths: []                # e.g. ["/notes"]

@@ -17,3 +17,9 @@ secretEnv:
   - name: JWT_SECRET
     secretName: jwt-secret
     secretKey: JWT_SECRET
+
+
+ingress:
+  enabled: true
+  paths:
+    - /notes
