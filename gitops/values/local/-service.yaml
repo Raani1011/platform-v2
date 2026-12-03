@@ -1,0 +1,7 @@
+# Local (minikube) overrides. Only what differs from the base values file.
+env:
+  DB_HOST: postgres
+  DB_SSLMODE: disable
+
+ingress:
+  enabled: false
