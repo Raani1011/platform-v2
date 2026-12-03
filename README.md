@@ -60,7 +60,7 @@ flowchart LR
 - [x] Day 7: Public ALB with path-based routing via AWS Load Balancer Controller (HTTPS + custom domain pending domain verification)
 
 ### Week 2: DevSecOps with GitLab CI
-- [ ] Day 8: Local minikube + ArgoCD, repo moved to GitLab
+- [x] Day 8: Local minikube + ArgoCD, repo mirrored to GitLab
 - [ ] Day 9: GitLab CI build, test and push
 - [ ] Day 10: Trivy image scanning
 - [ ] Day 11: Checkov Terraform scanning
@@ -329,6 +329,33 @@ The **AWS Load Balancer Controller** watches Kubernetes Ingresses and creates a 
 **Verified from the public internet:** `/notes` without a token returns **401** (reaches the service and its JWT check), `/events` returns **404** (internal service not exposed), and register, login and create note all succeed through the ALB.
 
 **Teardown:** the ALB is created by the controller, not Terraform, so it must be removed first, or `terraform destroy` gets stuck on the VPC. `scripts/teardown.sh` handles this: it stops ArgoCD, deletes the Ingresses, waits until AWS confirms the ALB is gone, then runs `terraform destroy`.
+
+---
+
+## Local Development (minikube)
+
+The same platform runs on a laptop with minikube, deployed by ArgoCD from the **same Helm chart** as EKS. Only a thin local layer differs:
+
+| | EKS | minikube |
+|---|---|---|
+| Helm chart | `gitops/charts/platform-service` | **same** |
+| Values | `gitops/values/<service>.yaml` | same file **+** `gitops/values/local/<service>.yaml` on top |
+| Database | Amazon RDS (SSL required) | Postgres pod with a 1 Gi volume (SSL off) |
+| Secrets | External Secrets Operator from AWS Secrets Manager | Created by `bootstrap-local.sh`, with the **same Secret names** |
+| Public access | ALB Ingress | `kubectl port-forward` |
+| Root app | `gitops/argocd/root-app.yaml` | `gitops/argocd/root-local.yaml` |
+
+**Layered values:** each local ArgoCD Application passes two values files to Helm, the base file then the local override. Helm merges them, so the local file only contains what's different (`DB_HOST`, `DB_SSLMODE`, `ingress.enabled`).
+
+**Run it:**
+
+```bash
+minikube start --driver=docker --memory=8192 --cpus=4
+./scripts/bootstrap-local.sh      # refuses to run unless kubectl points at minikube
+kubectl get applications -n argocd
+```
+
+**Repository mirroring:** every `git push` goes to both GitHub (source of truth, read by ArgoCD) and GitLab (runs the CI pipeline), using two push URLs on the `origin` remote.
 
 ---
 
