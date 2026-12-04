@@ -61,7 +61,7 @@ flowchart LR
 
 ### Week 2: DevSecOps with GitLab CI
 - [x] Day 8: Local minikube + ArgoCD, repo mirrored to GitLab
-- [ ] Day 9: GitLab CI build, test and push
+- [x] Day 9: GitLab CI build, test and push
 - [ ] Day 10: Trivy image scanning
 - [ ] Day 11: Checkov Terraform scanning
 - [ ] Day 12: cosign image signing
@@ -356,6 +356,33 @@ kubectl get applications -n argocd
 ```
 
 **Repository mirroring:** every `git push` goes to both GitHub (source of truth, read by ArgoCD) and GitLab (runs the CI pipeline), using two push URLs on the `origin` remote.
+
+---
+
+## CI Pipeline (GitLab CI)
+
+Every push to GitLab runs `.gitlab-ci.yml`:
+
+```
+stage "test"   ->  test-users   test-notes   test-notifications     (pytest, in parallel)
+                       |            |              |
+stage "build"  ->  build-users  build-notes  build-notifications    (main branch only)
+```
+
+- **17 automated tests** across the three services cover health, validation (422), duplicate email (409), wrong password (401), the JWT check, owner taken from the token rather than the body, 404 for another user's note, partial updates, delete, notes still working while notifications is down, and event validation
+- **A failing test blocks the image.** Each build `needs` its own test job, so broken code never becomes an image (proven by pushing a deliberately failing test: the build was skipped)
+- **Only changed services run:** `rules: changes` skips services whose files didn't change, and a docs-only commit runs no pipeline at all
+- **Images go to the GitLab Container Registry**, tagged with the commit ID (`$CI_COMMIT_SHORT_SHA`) for full traceability, and never `latest`
+- **No stored credentials:** the pipeline logs in to the registry with `$CI_REGISTRY_USER` / `$CI_REGISTRY_PASSWORD`, which GitLab creates per job and expires afterwards
+- **Tests stay out of production images** through `.dockerignore`
+
+**Run the tests locally:**
+
+```bash
+cd services/users-service
+pip install -r requirements.txt -r ../requirements-dev.txt
+python -m pytest -q
+```
 
 ---
 
