@@ -1,0 +1,101 @@
+# Platform v2 CI pipeline
+# test  -> runs pytest for each service whose code changed
+# build -> on main only: builds the image and pushes it to the GitLab Container Registry
+
+stages:
+  - test
+  - build
+
+variables:
+  DOCKER_TLS_CERTDIR: "/certs"
+
+# ---------------- Reusable templates ----------------
+.test-template:
+  stage: test
+  image: python:3.14-slim
+  script:
+    - cd services/$SERVICE
+    - pip install --no-cache-dir -q -r requirements.txt -r ../requirements-dev.txt
+    - python -m pytest -q
+
+.build-template:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - IMAGE="$CI_REGISTRY_IMAGE/$SERVICE:$CI_COMMIT_SHORT_SHA"
+    - docker build -t "$IMAGE" "services/$SERVICE"
+    - docker push "$IMAGE"
+    - echo "Pushed $IMAGE"
+
+# ---------------- users-service ----------------
+test-users:
+  extends: .test-template
+  variables:
+    SERVICE: users-service
+  rules:
+    - changes:
+        - services/users-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+build-users:
+  extends: .build-template
+  variables:
+    SERVICE: users-service
+  needs: [test-users]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/users-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+# ---------------- notes-service ----------------
+test-notes:
+  extends: .test-template
+  variables:
+    SERVICE: notes-service
+  rules:
+    - changes:
+        - services/notes-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+build-notes:
+  extends: .build-template
+  variables:
+    SERVICE: notes-service
+  needs: [test-notes]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/notes-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+# ---------------- notifications-service ----------------
+test-notifications:
+  extends: .test-template
+  variables:
+    SERVICE: notifications-service
+  rules:
+    - changes:
+        - services/notifications-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+build-notifications:
+  extends: .build-template
+  variables:
+    SERVICE: notifications-service
+  needs: [test-notifications]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/notifications-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
