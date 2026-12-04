@@ -12,7 +12,7 @@ def test_health():
 
 def test_event_is_accepted():
     r = client.post("/events", json=EVENT)
-    assert r.status_code == 418  # deliberately broken
+    assert r.status_code == 202
 
 
 def test_unknown_event_type_is_rejected():
