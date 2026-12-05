@@ -62,7 +62,7 @@ flowchart LR
 ### Week 2: DevSecOps with GitLab CI
 - [x] Day 8: Local minikube + ArgoCD, repo mirrored to GitLab
 - [x] Day 9: GitLab CI build, test and push
-- [ ] Day 10: Trivy image scanning
+- [x] Day 10: Trivy image scanning
 - [ ] Day 11: Checkov Terraform scanning
 - [ ] Day 12: cosign image signing
 - [ ] Day 13: Kyverno policies
@@ -385,6 +385,36 @@ python -m pytest -q
 ```
 
 ---
+
+## Security Scanning (Trivy)
+
+Every image is scanned by [Trivy](https://trivy.dev) in GitLab CI right after it is built and pushed. The pipeline now runs **test → build → scan** (9 jobs).
+
+**Security gate:** the scan job fails the pipeline if the image has any **fixable HIGH or CRITICAL** vulnerability (`--severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`). A full JSON report of all findings is saved as a job artifact for 1 week.
+
+**Why `--ignore-unfixed`:** most base-image findings have no patch released yet. Failing on those would block every build without improving security. The gate targets what we can actually fix.
+
+**Image hardening (results on users-service):**
+
+| | Before | After |
+|---|---|---|
+| Debian OS: HIGH | 54 (some fixable) | **0 fixable** |
+| Python packages: HIGH | 5 | **0** |
+| CRITICAL | 0 | **0** |
+
+What changed in the Dockerfiles:
+- `apt-get upgrade` applies the latest Debian security patches at build time
+- `pip`, `setuptools` and `wheel` are removed after installing dependencies. The app never needs them at runtime, and they carried all 5 Python findings. Less software in the image means less attack surface.
+- Still runs as a non-root user (uid 1000)
+
+Run the same scan locally:
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/trivy \
+  aquasec/trivy:0.73.0 image --severity HIGH,CRITICAL --ignore-unfixed <image>
+```
+
+Trivy is pinned to a specific version (0.73.0), never `latest`, as a supply-chain precaution: scanner images themselves can be compromised.
 
 ## Cost-Conscious Approach
 
