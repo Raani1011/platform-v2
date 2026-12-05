@@ -1,15 +1,13 @@
-# Platform v2 CI pipeline
-# test  -> runs pytest for each service whose code changed
-# build -> on main only: builds the image and pushes it to the GitLab Container Registry
-
 stages:
   - test
   - build
+  - scan
 
 variables:
   DOCKER_TLS_CERTDIR: "/certs"
 
-# ---------------- Reusable templates ----------------
+# ---------- Templates ----------
+
 .test-template:
   stage: test
   image: python:3.14-slim
@@ -31,7 +29,34 @@ variables:
     - docker push "$IMAGE"
     - echo "Pushed $IMAGE"
 
-# ---------------- users-service ----------------
+.scan-template:
+  stage: scan
+  image:
+    name: aquasec/trivy:0.73.0
+    entrypoint: [""]
+  variables:
+    TRIVY_USERNAME: "$CI_REGISTRY_USER"
+    TRIVY_PASSWORD: "$CI_REGISTRY_PASSWORD"
+    TRIVY_CACHE_DIR: ".trivycache/"
+    TRIVY_NO_PROGRESS: "true"
+  cache:
+    key: trivy-db
+    paths:
+      - .trivycache/
+  script:
+    - IMAGE="$CI_REGISTRY_IMAGE/$SERVICE:$CI_COMMIT_SHORT_SHA"
+    # Full report of every finding, kept as a downloadable artifact
+    - trivy image --skip-version-check --format json --output trivy-report.json "$IMAGE"
+    # Security gate: fail the pipeline on any fixable HIGH or CRITICAL vulnerability
+    - trivy image --skip-version-check --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+  artifacts:
+    when: always
+    paths:
+      - trivy-report.json
+    expire_in: 1 week
+
+# ---------- users-service ----------
+
 test-users:
   extends: .test-template
   variables:
@@ -54,7 +79,20 @@ build-users:
         - services/requirements-dev.txt
         - .gitlab-ci.yml
 
-# ---------------- notes-service ----------------
+scan-users:
+  extends: .scan-template
+  variables:
+    SERVICE: users-service
+  needs: [build-users]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/users-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+# ---------- notes-service ----------
+
 test-notes:
   extends: .test-template
   variables:
@@ -77,7 +115,20 @@ build-notes:
         - services/requirements-dev.txt
         - .gitlab-ci.yml
 
-# ---------------- notifications-service ----------------
+scan-notes:
+  extends: .scan-template
+  variables:
+    SERVICE: notes-service
+  needs: [build-notes]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/notes-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+# ---------- notifications-service ----------
+
 test-notifications:
   extends: .test-template
   variables:
@@ -93,6 +144,18 @@ build-notifications:
   variables:
     SERVICE: notifications-service
   needs: [test-notifications]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/notifications-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+scan-notifications:
+  extends: .scan-template
+  variables:
+    SERVICE: notifications-service
+  needs: [build-notifications]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes:
