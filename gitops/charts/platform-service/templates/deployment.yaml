@@ -2,9 +2,15 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
   labels:
     app.kubernetes.io/name: {{ .Release.Name }}
     app.kubernetes.io/part-of: platform-v2
+  annotations:
+    checkov.io/skip1: CKV_K8S_43=Digest pinning is covered by cosign signing and Kyverno verification (Days 12-14)
+    checkov.io/skip2: CKV_K8S_15=Image tags are immutable (commit SHA), so IfNotPresent is safe
+    checkov.io/skip3: CKV2_K8S_6=NetworkPolicies need an enforcing CNI; planned as future work
+    checkov.io/skip4: CKV_K8S_35=Apps read config from env vars; secrets are delivered by ESO and never stored in Git
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
@@ -16,9 +22,14 @@ spec:
         app.kubernetes.io/name: {{ .Release.Name }}
         app.kubernetes.io/part-of: platform-v2
     spec:
+      # The apps never call the Kubernetes API, so no API token is mounted
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 1000
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: app
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -54,5 +65,14 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
