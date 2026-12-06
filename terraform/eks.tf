@@ -1,6 +1,7 @@
 module "eks" {
+  #checkov:skip=CKV_TF_1:Pinned to an exact registry version; git commit hashes would make upgrades much harder to read and review
   source  = "terraform-aws-modules/eks/aws"
-  version = "~> 20.0"
+  version = "20.37.2"
 
   cluster_name    = local.cluster_name
   cluster_version = var.kubernetes_version

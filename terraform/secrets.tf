@@ -5,6 +5,8 @@ resource "random_password" "jwt" {
 }
 
 resource "aws_secretsmanager_secret" "jwt" {
+  #checkov:skip=CKV_AWS_149:AWS-managed key already encrypts the secret; a customer key adds cost and extra KMS permissions for ESO with no benefit here
+  #checkov:skip=CKV2_AWS_57:JWT key rotation needs a rotation Lambda and app support for multiple keys; planned as future work
   name                    = "${var.project}/jwt-secret"
   description             = "JWT signing key shared by users-service and notes-service"
   recovery_window_in_days = 0 # delete immediately on destroy, so the name is free next session
@@ -19,8 +21,9 @@ resource "aws_secretsmanager_secret_version" "jwt" {
 # Only the external-secrets service account can assume it,
 # and it can only read these two secrets.
 module "eso_irsa" {
+  #checkov:skip=CKV_TF_1:Pinned to an exact registry version; git commit hashes would make upgrades much harder to read and review
   source  = "terraform-aws-modules/iam/aws//modules/iam-role-for-service-accounts-eks"
-  version = "~> 5.0"
+  version = "5.60.0"
 
   role_name                      = "${var.project}-eso"
   attach_external_secrets_policy = true

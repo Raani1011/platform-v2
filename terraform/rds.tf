@@ -11,15 +11,18 @@ resource "aws_security_group" "rds" {
     security_groups = [module.eks.node_security_group_id]
   }
 
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
+  # No egress rules on purpose: the database only answers incoming connections
+  # (replies are allowed automatically) and never needs to call out.
 }
 
 resource "aws_db_instance" "postgres" {
+  #checkov:skip=CKV_AWS_157:Multi-AZ doubles cost; single AZ is acceptable for a short-lived learning environment
+  #checkov:skip=CKV_AWS_293:Deletion protection would block the scripted teardown run at the end of every session
+  #checkov:skip=CKV_AWS_118:Enhanced monitoring is a paid add-on; observability is handled by Prometheus (Week 3)
+  #checkov:skip=CKV_AWS_353:Performance Insights not needed for a short-lived demo database
+  #checkov:skip=CKV_AWS_129:CloudWatch log groups created by RDS survive terraform destroy and would keep costing money
+  #checkov:skip=CKV2_AWS_30:Query logging requires CloudWatch log export, skipped for the same teardown reason
+  #checkov:skip=CKV_AWS_161:App authenticates with a password delivered from Secrets Manager via ESO, not IAM auth
   identifier     = "${var.project}-postgres"
   engine         = "postgres"
   engine_version = "17"
@@ -38,9 +41,13 @@ resource "aws_db_instance" "postgres" {
   publicly_accessible    = false
   multi_az               = false
 
-  # Learning setup: fast create/destroy, nothing left behind
-  backup_retention_period = 0
-  skip_final_snapshot     = true
-  deletion_protection     = false
-  apply_immediately       = true
+  # Free security hygiene
+  auto_minor_version_upgrade = true
+  copy_tags_to_snapshot      = true
+  backup_retention_period    = 1
+
+  # Learning setup: automated backups are deleted with the instance, no final snapshot
+  skip_final_snapshot = true
+  deletion_protection = false
+  apply_immediately   = true
 }
