@@ -63,7 +63,7 @@ flowchart LR
 - [x] Day 8: Local minikube + ArgoCD, repo mirrored to GitLab
 - [x] Day 9: GitLab CI build, test and push
 - [x] Day 10: Trivy image scanning
-- [ ] Day 11: Checkov Terraform scanning
+- [x] Day 11: Checkov Terraform scanning
 - [ ] Day 12: cosign image signing
 - [ ] Day 13: Kyverno policies
 - [ ] Day 14: Block unsigned images with Kyverno
@@ -415,6 +415,47 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/roo
 ```
 
 Trivy is pinned to a specific version (0.73.0), never `latest`, as a supply-chain precaution: scanner images themselves can be compromised.
+
+## Infrastructure-as-Code Scanning (Checkov)
+
+[Checkov](https://www.checkov.io) scans the Terraform code and the **rendered** Helm chart (exactly what ArgoCD deploys) on every relevant push. Both jobs run in the GitLab CI `test` stage and fail the pipeline on any unexplained finding. The pipeline is now 12 jobs: code tests, IaC scans, image builds and image scans.
+
+**Results**
+
+| Scope | Before | After |
+|---|---|---|
+| Terraform | 16 passed, 19 failed | **21 passed, 0 failed, 14 skipped (documented)** |
+| Kubernetes (rendered chart) | 247 passed, 31 failed | **266 passed, 0 failed, 12 skipped (documented)** |
+
+**What was fixed**
+- RDS security group has **no egress at all**: the database only answers connections and never calls out
+- RDS: automated backups (1 day), automatic minor upgrades, tags copied to snapshots
+- All Terraform modules pinned to **exact** versions instead of `~>` ranges
+- Pods: **read-only root filesystem** (in-memory `/tmp` only), `seccompProfile: RuntimeDefault`, UID/GID **10001**, **no Kubernetes API token mounted**, explicit namespace
+
+Verified on a running cluster:
+
+~~~
+$ kubectl exec deploy/users-service -- id
+uid=10001 gid=10001
+$ kubectl exec deploy/users-service -- touch /app/hacked.py
+touch: cannot touch '/app/hacked.py': Read-only file system
+$ kubectl exec deploy/users-service -- ls /var/run/secrets/kubernetes.io
+ls: cannot access '/var/run/secrets/kubernetes.io': No such file or directory
+~~~
+
+**Accepted risks**: written in the code, never silently ignored. Each skip is a `#checkov:skip=` comment (Terraform) or a `checkov.io/skipN` annotation (Kubernetes) with its reason. Examples:
+- Multi-AZ RDS: doubles cost; single AZ is fine for a short-lived environment
+- Deletion protection: would block the scripted teardown run after every session
+- RDS CloudWatch log exports: the log groups survive `terraform destroy` and would keep costing money
+- Image digests: covered by cosign signing + Kyverno verification (Days 12-14)
+- NetworkPolicies: need an enforcing CNI; planned as future work
+
+Run locally:
+
+~~~bash
+docker run --rm -v "$PWD":/repo -w /repo bridgecrew/checkov:3.4.8 -d terraform --framework terraform --compact
+~~~
 
 ## Cost-Conscious Approach
 
