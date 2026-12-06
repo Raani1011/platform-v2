@@ -162,3 +162,54 @@ scan-notifications:
         - services/notifications-service/**/*
         - services/requirements-dev.txt
         - .gitlab-ci.yml
+
+# ---------- Infrastructure-as-code scanning (Checkov) ----------
+
+checkov-terraform:
+  stage: test
+  image:
+    name: bridgecrew/checkov:3.4.8
+    entrypoint: [""]
+  script:
+    - checkov -d terraform --framework terraform --quiet --compact --skip-download
+  rules:
+    - changes:
+        - terraform/**/*
+        - .gitlab-ci.yml
+
+render-chart:
+  stage: test
+  image:
+    name: alpine/helm:3.21.3
+    entrypoint: [""]
+  script:
+    - mkdir -p rendered
+    - |
+      for f in gitops/values/*.yaml; do
+        name=$(basename "$f" .yaml)
+        helm template "$name" gitops/charts/platform-service -n platform -f "$f" > "rendered/$name.yaml"
+        echo "Rendered $name"
+      done
+  artifacts:
+    paths:
+      - rendered/
+    expire_in: 1 day
+  rules:
+    - changes:
+        - gitops/charts/**/*
+        - gitops/values/*.yaml
+        - .gitlab-ci.yml
+
+checkov-k8s:
+  stage: test
+  image:
+    name: bridgecrew/checkov:3.4.8
+    entrypoint: [""]
+  needs: [render-chart]
+  script:
+    - checkov -d rendered --framework kubernetes --quiet --compact --skip-download
+  rules:
+    - changes:
+        - gitops/charts/**/*
+        - gitops/values/*.yaml
+        - .gitlab-ci.yml
