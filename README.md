@@ -64,7 +64,7 @@ flowchart LR
 - [x] Day 9: GitLab CI build, test and push
 - [x] Day 10: Trivy image scanning
 - [x] Day 11: Checkov Terraform scanning
-- [ ] Day 12: cosign image signing
+- [x] Day 12: cosign image signing
 - [ ] Day 13: Kyverno policies
 - [ ] Day 14: Block unsigned images with Kyverno
 
@@ -456,6 +456,35 @@ Run locally:
 ~~~bash
 docker run --rm -v "$PWD":/repo -w /repo bridgecrew/checkov:3.4.8 -d terraform --framework terraform --compact
 ~~~
+
+## Image Signing (cosign, keyless)
+
+Every image that passes the Trivy scan is signed in GitLab CI with [cosign](https://github.com/sigstore/cosign) using **keyless signing**. There is no private key to store, rotate or leak:
+
+1. GitLab issues the job a short-lived OIDC identity token (`id_tokens` with `aud: sigstore`)
+2. Sigstore's Fulcio swaps it for a 10-minute certificate bound to the pipeline identity
+3. cosign signs the image **digest** (not the tag, because tags can be moved) and records it in the public Rekor transparency log
+4. The same job verifies the signature immediately
+
+Pipeline: **test → build → scan → sign** (15 jobs). Only images that pass the scan are signed. cosign is pinned (v3.1.3) and its download is checksum-verified.
+
+**Verify any image yourself:**
+
+~~~bash
+cosign verify registry.gitlab.com/raani1011/platform-v2/users-service:<commit-sha> \
+  --certificate-identity "https://gitlab.com/Raani1011/platform-v2//.gitlab-ci.yml@refs/heads/main" \
+  --certificate-oidc-issuer https://gitlab.com
+~~~
+
+**Tested both ways:**
+
+| Image | Result |
+|---|---|
+| Image built and signed by this pipeline | Verified |
+| Same image, checked against a different signer identity | Rejected: `no matching CertificateIdentity found` |
+| Old image that was never signed | Rejected: `no signatures found` |
+
+Next: Kyverno will enforce this inside the cluster, so unsigned images are refused at deploy time.
 
 ## Cost-Conscious Approach
 
