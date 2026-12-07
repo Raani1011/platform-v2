@@ -2,9 +2,11 @@ stages:
   - test
   - build
   - scan
+  - sign
 
 variables:
   DOCKER_TLS_CERTDIR: "/certs"
+  COSIGN_VERSION: "3.1.3"
 
 # ---------- Templates ----------
 
@@ -27,7 +29,13 @@ variables:
     - IMAGE="$CI_REGISTRY_IMAGE/$SERVICE:$CI_COMMIT_SHORT_SHA"
     - docker build -t "$IMAGE" "services/$SERVICE"
     - docker push "$IMAGE"
-    - echo "Pushed $IMAGE"
+    # Save the exact digest: tags can be moved, digests cannot
+    - docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE" > image.txt
+    - echo "Pushed $(cat image.txt)"
+  artifacts:
+    paths:
+      - image.txt
+    expire_in: 1 week
 
 .scan-template:
   stage: scan
@@ -45,15 +53,34 @@ variables:
       - .trivycache/
   script:
     - IMAGE="$CI_REGISTRY_IMAGE/$SERVICE:$CI_COMMIT_SHORT_SHA"
-    # Full report of every finding, kept as a downloadable artifact
     - trivy image --skip-version-check --format json --output trivy-report.json "$IMAGE"
-    # Security gate: fail the pipeline on any fixable HIGH or CRITICAL vulnerability
     - trivy image --skip-version-check --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
   artifacts:
     when: always
     paths:
       - trivy-report.json
     expire_in: 1 week
+
+.sign-template:
+  stage: sign
+  image: alpine:3.22
+  id_tokens:
+    SIGSTORE_ID_TOKEN:
+      aud: sigstore
+  before_script:
+    - apk add --no-cache -q curl
+    - curl -sSfL -o /tmp/cosign_checksums.txt "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign_checksums.txt"
+    - curl -sSfL -o /tmp/cosign-linux-amd64 "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+    - cd /tmp && grep " cosign-linux-amd64$" cosign_checksums.txt | sha256sum -c - && cd "$CI_PROJECT_DIR"
+    - install -m 0755 /tmp/cosign-linux-amd64 /usr/local/bin/cosign
+    - cosign version
+    - echo "$CI_REGISTRY_PASSWORD" | cosign login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+  script:
+    - IMAGE_REF="$(cat image.txt)"
+    - cosign sign --yes "$IMAGE_REF"
+    # Prove it straight away: signed by THIS project's pipeline, on this branch, via GitLab
+    - cosign verify --certificate-identity "${CI_PROJECT_URL}//.gitlab-ci.yml@refs/heads/${CI_COMMIT_REF_NAME}" --certificate-oidc-issuer "${CI_SERVER_URL}" "$IMAGE_REF" > /dev/null
+    - echo "Signed and verified $IMAGE_REF"
 
 # ---------- users-service ----------
 
@@ -84,6 +111,16 @@ scan-users:
   variables:
     SERVICE: users-service
   needs: [build-users]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/users-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+sign-users:
+  extends: .sign-template
+  needs: [build-users, scan-users]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes:
@@ -127,6 +164,16 @@ scan-notes:
         - services/requirements-dev.txt
         - .gitlab-ci.yml
 
+sign-notes:
+  extends: .sign-template
+  needs: [build-notes, scan-notes]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/notes-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
 # ---------- notifications-service ----------
 
 test-notifications:
@@ -156,6 +203,16 @@ scan-notifications:
   variables:
     SERVICE: notifications-service
   needs: [build-notifications]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes:
+        - services/notifications-service/**/*
+        - services/requirements-dev.txt
+        - .gitlab-ci.yml
+
+sign-notifications:
+  extends: .sign-template
+  needs: [build-notifications, scan-notifications]
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       changes:
