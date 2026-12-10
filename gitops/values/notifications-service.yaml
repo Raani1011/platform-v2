@@ -1,3 +1,3 @@
 image:
-  repository: rania2609/platform-notifications-service
-  tag: "v1"
+  repository: registry.gitlab.com/raani1011/platform-v2/notifications-service
+  tag: "2c4e99b5@sha256:68f0c9d75368d19d3912f3ba5b8248deccb72611a78955d02776677f0f3fba8c"

@@ -1,0 +1,40 @@
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-signed-images
+  annotations:
+    policies.kyverno.io/title: Only run images signed by the platform-v2 pipeline
+    policies.kyverno.io/description: >-
+      Every platform-v2 image must carry a keyless cosign signature created by
+      the GitLab CI pipeline of Raani1011/platform-v2 on the main branch.
+spec:
+  # Audit week: report violations, block nothing (switch to [Deny] on Day 14)
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  webhookConfiguration:
+    timeoutSeconds: 15
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: platform
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        resources: ["pods"]
+        operations: ["CREATE", "UPDATE"]
+  # Our own images (new GitLab registry + old Docker Hub images)
+  matchImageReferences:
+    - glob: "registry.gitlab.com/raani1011/platform-v2/*"
+    - glob: "docker.io/rania2609/*"
+    - glob: "rania2609/*"
+  attestors:
+    - name: gitlab
+      cosign:
+        keyless:
+          identities:
+            - subject: "https://gitlab.com/Raani1011/platform-v2//.gitlab-ci.yml@refs/heads/main"
+              issuer: "https://gitlab.com"
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.gitlab])).all(e, e > 0)
+      message: "Image must be signed by the platform-v2 GitLab pipeline on main"

@@ -1,6 +1,6 @@
 image:
-  repository: rania2609/platform-users-service
-  tag: "v1"
+  repository: registry.gitlab.com/raani1011/platform-v2/users-service
+  tag: "2c4e99b5@sha256:dfbec0ffd63e24e0ed30d566b301b29794970f4faf4f74b038e0179727e834f5"
 
 env:
   DB_HOST: platform-v2-postgres.cpe2mmk4shjq.ap-south-1.rds.amazonaws.com
