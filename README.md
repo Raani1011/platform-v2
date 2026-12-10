@@ -65,7 +65,7 @@ flowchart LR
 - [x] Day 10: Trivy image scanning
 - [x] Day 11: Checkov Terraform scanning
 - [x] Day 12: cosign image signing
-- [ ] Day 13: Kyverno policies
+- [x] Day 13: Kyverno policies
 - [ ] Day 14: Block unsigned images with Kyverno
 
 ### Week 3: SRE and Observability
@@ -485,6 +485,31 @@ cosign verify registry.gitlab.com/raani1011/platform-v2/users-service:<commit-sh
 | Old image that was never signed | Rejected: `no signatures found` |
 
 Next: Kyverno will enforce this inside the cluster, so unsigned images are refused at deploy time.
+
+## Admission Control (Kyverno)
+
+[Kyverno](https://kyverno.io) v1.20 (Helm chart 3.10.0, pinned) checks every pod in the `platform` namespace **before it starts**. The policy (`gitops/policies/verify-signed-images.yaml`) is a modern CEL-based **ImageValidatingPolicy**: every platform-v2 image must carry a keyless cosign signature from **this repository's GitLab pipeline on `main`**, issued by `gitlab.com`.
+
+**Rolled out the safe way: Audit first, then Enforce**
+
+The policy started in `Audit` mode: report violations, block nothing. The audit immediately found a real problem:
+
+| | Old images (`rania2609/...:v1` on Docker Hub) | Signed images (GitLab registry) |
+|---|---|---|
+| Signature | `no signatures found` | Verified |
+| Reference | `does not have a digest` (tag only) | Pinned by digest |
+| Kyverno result | PolicyViolation | **No violations** |
+
+Fix: the Helm values now deploy the pipeline-signed GitLab images **pinned by digest** (`tag: "<commit>@sha256:..."`). Each digest was verified with `cosign verify` before it was written into the values. A tag can be moved; a digest cannot.
+
+Because the audit is clean, switching the policy to `Deny` won't break anything. That is the point of auditing first.
+
+Check it yourself:
+
+~~~bash
+kubectl get imagevalidatingpolicies
+kubectl get events -n platform --field-selector reason=PolicyViolation
+~~~
 
 ## Cost-Conscious Approach
 
