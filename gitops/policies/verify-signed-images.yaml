@@ -8,9 +8,9 @@ metadata:
       Every platform-v2 image must carry a keyless cosign signature created by
       the GitLab CI pipeline of Raani1011/platform-v2 on the main branch.
 spec:
-  # Audit week: report violations, block nothing (switch to [Deny] on Day 14)
-  validationActions: [Audit]
-  failurePolicy: Ignore
+  # Enforce mode: unsigned or wrongly signed images are refused at admission
+  validationActions: [Deny]
+  failurePolicy: Fail
   webhookConfiguration:
     timeoutSeconds: 15
   matchConstraints:

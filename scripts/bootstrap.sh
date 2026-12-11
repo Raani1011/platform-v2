@@ -55,6 +55,11 @@ retry kubectl apply -n argocd --server-side --force-conflicts \
   -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 kubectl wait --for=condition=available deployment --all -n argocd --timeout=300s
 
+echo ">> Installing Kyverno (admission control)"
+helm repo add kyverno https://kyverno.github.io/kyverno/ > /dev/null 2>&1 || true
+retry helm repo update kyverno
+retry helm upgrade --install kyverno kyverno/kyverno --version 3.10.0 -n kyverno --create-namespace --wait --timeout 5m
+
 echo ">> 7/7 Handing ArgoCD the root app (app-of-apps)"
 kubectl apply -f gitops/argocd/root-app.yaml
 
