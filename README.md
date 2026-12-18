@@ -66,7 +66,7 @@ flowchart LR
 - [x] Day 11: Checkov Terraform scanning
 - [x] Day 12: cosign image signing
 - [x] Day 13: Kyverno policies
-- [ ] Day 14: Block unsigned images with Kyverno
+- [x] Day 14: Block unsigned images with Kyverno
 
 ### Week 3: SRE and Observability
 - [ ] Days 15-16: Prometheus metrics, SLOs and burn-rate alerts
@@ -510,6 +510,24 @@ Check it yourself:
 kubectl get imagevalidatingpolicies
 kubectl get events -n platform --field-selector reason=PolicyViolation
 ~~~
+
+### Enforce mode (Day 14)
+
+After a clean audit, the policy was switched to `validationActions: [Deny]` with `failurePolicy: Fail`: if Kyverno can't verify an image, the pod doesn't start.
+
+- **The policy is managed by ArgoCD** (`gitops/argocd/apps*/policies.yaml`) with self-heal, so it can only be changed through Git
+- **Kyverno is installed by the bootstrap scripts** (pinned chart 3.10.0), like the other cluster tools
+
+**Tested by trying to break it:**
+
+| Attempt | Result |
+|---|---|
+| `kubectl create deployment` with an unsigned image | Denied at admission: `no signatures found` |
+| `kubectl run` with an unsigned image | Denied at admission: `no signatures found` |
+| Recreate a pod from a signed image | Admitted and Running |
+| `kubectl patch` the policy back to Audit | Reverted by ArgoCD self-heal within 10 seconds |
+
+**Known scope:** the policy covers the `platform` namespace and this project's own images. Third-party images (Postgres locally, cluster add-ons) are not signature-checked.
 
 ## Cost-Conscious Approach
 
