@@ -42,3 +42,8 @@ def receive_event(event: NoteEvent):
 @app.get("/events")
 def list_events():
     return list(events)
+
+
+from metrics import setup_metrics  # noqa: E402
+
+setup_metrics(app)

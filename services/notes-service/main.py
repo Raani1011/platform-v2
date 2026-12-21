@@ -97,3 +97,8 @@ def delete_note(
     db.commit()
     background_tasks.add_task(send_event, "note.deleted", user_id, note_id, title)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+from metrics import setup_metrics  # noqa: E402
+
+setup_metrics(app)

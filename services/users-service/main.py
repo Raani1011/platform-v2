@@ -35,3 +35,8 @@ def login(creds: UserLogin, db: Session = Depends(get_db)):
     if not user or not verify_password(creds.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     return Token(access_token=create_access_token(user.id, user.email))
+
+
+from metrics import setup_metrics  # noqa: E402
+
+setup_metrics(app)
