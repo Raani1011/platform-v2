@@ -36,3 +36,7 @@ ingress:
   host: ""                 # e.g. api.notesapi-raani.online (empty = any host)
   certificateArn: ""       # ACM certificate; empty = HTTP only
   paths: []                # e.g. ["/notes"]
+
+# Prometheus scraping via PodMonitor (needs the Prometheus operator CRDs)
+metrics:
+  enabled: true
