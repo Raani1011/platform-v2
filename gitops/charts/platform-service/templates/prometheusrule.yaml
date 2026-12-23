@@ -1,0 +1,66 @@
+{{- if and .Values.metrics.enabled .Values.slo.enabled }}
+{{- $svc := .Release.Name }}
+{{- $job := printf "%s/%s" .Release.Namespace .Release.Name }}
+{{- $sel := printf "job=\"%s\",route!=\"/health\"" $job }}
+{{- $budget := .Values.slo.errorBudget }}
+# SLO for {{ $svc }}: {{ .Values.slo.availabilityTarget }} of real requests (probes excluded) must not fail with 5xx.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $svc }}-slo
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $svc }}
+    app.kubernetes.io/part-of: platform-v2
+spec:
+  groups:
+    - name: {{ $svc }}-slo-recording
+      rules:
+      {{- range $w := list "5m" "30m" "1h" "6h" }}
+        # Share of real requests that failed with 5xx over the last {{ $w }}
+        - record: slo:sli_error:ratio_rate{{ $w }}
+          expr: |
+            (sum(rate(http_requests_total{ {{- $sel }},status=~"5.."}[{{ $w }}])) or vector(0))
+            /
+            sum(rate(http_requests_total{ {{- $sel }}}[{{ $w }}]))
+          labels:
+            service: {{ $svc }}
+      {{- end }}
+    - name: {{ $svc }}-slo-alerts
+      rules:
+        - alert: SLOErrorBudgetFastBurn
+          expr: |
+            slo:sli_error:ratio_rate1h{service="{{ $svc }}"} > (14.4 * {{ $budget }})
+            and
+            slo:sli_error:ratio_rate5m{service="{{ $svc }}"} > (14.4 * {{ $budget }})
+          for: 2m
+          labels:
+            severity: critical
+            service: {{ $svc }}
+          annotations:
+            summary: "{{ $svc }} is burning its error budget 14x too fast"
+            description: "At this rate the whole 30-day error budget ({{ .Values.slo.availabilityTarget }} SLO) is gone in about 2 days. Page someone."
+        - alert: SLOErrorBudgetSlowBurn
+          expr: |
+            slo:sli_error:ratio_rate6h{service="{{ $svc }}"} > (6 * {{ $budget }})
+            and
+            slo:sli_error:ratio_rate30m{service="{{ $svc }}"} > (6 * {{ $budget }})
+          for: 15m
+          labels:
+            severity: warning
+            service: {{ $svc }}
+          annotations:
+            summary: "{{ $svc }} is burning its error budget 6x too fast"
+            description: "At this rate the 30-day error budget is gone in about 5 days. Open a ticket."
+        - alert: SLOLatencyHigh
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="{{ $job }}",route!~"/health|/login"}[5m])))
+            > {{ .Values.slo.latencyThresholdSeconds }}
+          for: 10m
+          labels:
+            severity: warning
+            service: {{ $svc }}
+          annotations:
+            summary: "{{ $svc }} p95 latency is above {{ .Values.slo.latencyThresholdSeconds }}s"
+            description: "95% of requests (excluding /health and the deliberately slow /login) should finish within {{ .Values.slo.latencyThresholdSeconds }}s."
+{{- end }}

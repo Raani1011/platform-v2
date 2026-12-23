@@ -40,3 +40,10 @@ ingress:
 # Prometheus scraping via PodMonitor (needs the Prometheus operator CRDs)
 metrics:
   enabled: true
+
+# Service level objective (used by templates/prometheusrule.yaml)
+slo:
+  enabled: true
+  availabilityTarget: "99.5%"
+  errorBudget: 0.005          # 1 - 0.995
+  latencyThresholdSeconds: 0.25
