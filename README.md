@@ -69,7 +69,7 @@ flowchart LR
 - [x] Day 14: Block unsigned images with Kyverno
 
 ### Week 3: SRE and Observability
-- [ ] Days 15-16: Prometheus metrics, SLOs and burn-rate alerts
+- [x] Days 15-16: Prometheus metrics, SLOs and burn-rate alerts
 - [ ] Days 17-18: Distributed tracing with OpenTelemetry + Tempo
 - [ ] Days 19-20: Argo Rollouts canary with automatic rollback
 - [ ] Days 21-22: Chaos testing + written postmortem
