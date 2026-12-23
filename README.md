@@ -529,6 +529,74 @@ After a clean audit, the policy was switched to `validationActions: [Deny]` with
 
 **Known scope:** the policy covers the `platform` namespace and this project's own images. Third-party images (Postgres locally, cluster add-ons) are not signature-checked.
 
+## Observability (Prometheus)
+
+Each service exposes `/metrics` (official `prometheus-client`, version pinned) with two signals users actually feel:
+
+| Metric | Type | Labels |
+|---|---|---|
+| `http_requests_total` | Counter | `method`, `route`, `status` |
+| `http_request_duration_seconds` | Histogram | `method`, `route` |
+
+Requests are labelled by **route template** (`/notes/{note_id}`), never the raw URL, and unknown paths become `route="unmatched"`. This keeps the number of time series small (no cardinality explosion).
+
+**kube-prometheus-stack** (chart 96.9.1, pinned) runs in the `monitoring` namespace. The Helm chart ships a **PodMonitor** per service, so every service is scraped automatically every 15s. Control-plane scraping (etcd, scheduler, controller manager) is disabled because those components aren't reachable on minikube or EKS. Unreachable targets would only produce permanent false alerts.
+
+**Queries used:**
+
+~~~
+# Traffic by route and status
+sum by (route, status) (rate(http_requests_total{namespace="platform"}[10m]))
+
+# Error ratio (basis of an availability SLO)
+sum(rate(http_requests_total{job="platform/users-service", status=~"4..|5.."}[10m]))
+  / sum(rate(http_requests_total{job="platform/users-service"}[10m]))
+
+# p95 latency per route (basis of a latency SLO)
+histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{job="platform/users-service"}[10m])))
+~~~
+
+**What the data showed:** `/health` p95 was about 10 ms, while `/login` was in the 0.5–1 s bucket. bcrypt is slow on purpose, so a single latency target for every route would be wrong.
+
+The metrics-enabled images went through the full pipeline (tested, scanned, signed) and were deployed by digest, so the Kyverno policy admitted them.
+
+## Service Level Objectives
+
+Every service gets its SLO, recording rules and alerts from the Helm chart (`templates/prometheusrule.yaml`), so a new service is covered automatically.
+
+| | |
+|---|---|
+| **SLI** | Share of real requests that fail with **5xx**. `4xx` (like a wrong password) is the client's mistake, and `/health` probes are excluded. |
+| **SLO** | **99.5%** over 30 days, so an error budget of **0.5%** (about 216 minutes of full outage per month) |
+| **Latency** | p95 under **250 ms**, excluding `/login` (bcrypt is deliberately slow) |
+
+**Multi-window burn-rate alerts** (Google SRE workbook):
+
+| Alert | Condition | Severity |
+|---|---|---|
+| `SLOErrorBudgetFastBurn` | burn rate > 14.4× over **1h and 5m** (budget gone in ~2 days) | critical: page |
+| `SLOErrorBudgetSlowBurn` | burn rate > 6× over **6h and 30m** (budget gone in ~5 days) | warning: ticket |
+| `SLOLatencyHigh` | p95 > 250 ms for 10m | warning |
+
+The long window proves the problem is real. The short window makes the alert stop as soon as the problem does.
+
+### Game day: database outage
+
+With steady traffic (2 req/s), ArgoCD's controller was paused (otherwise self-heal would undo the outage within seconds) and Postgres was scaled to 0.
+
+| Time | Event | 5m error ratio | 1h error ratio | Alert |
+|---|---|---|---|---|
+| +0:00 | Database down | 0% | | inactive |
+| +2:30 | Errors visible in metrics | 18.6% | | **pending** |
+| +4:30 | `for: 2m` elapsed | 63.9% | | **firing** |
+| +8:13 | Database restored | | | firing |
+| +13:44 | Short window recovered | 0.0% | 31.2% | **resolved** |
+
+- Before the outage: hundreds of `401` responses, **0%** SLO errors (client errors don't burn the budget)
+- Only `users-service` alerted; services without failing traffic stayed quiet
+- The alert cleared 5.5 minutes after the fix even though the 1h ratio was still 4× over the threshold. A single long window would have kept paging for 40+ minutes after recovery.
+- Cost: about 8 minutes of outage, roughly **4% of the monthly error budget**
+
 ## Cost-Conscious Approach
 
 - **Hybrid setup:** security and SRE work runs on local minikube for free. AWS is used only where real cloud resources are needed (about 8 of the 30 days).

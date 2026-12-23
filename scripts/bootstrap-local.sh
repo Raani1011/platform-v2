@@ -24,6 +24,16 @@ retry kubectl apply -n argocd --server-side --force-conflicts \
   -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 kubectl wait --for=condition=available deployment --all -n argocd --timeout=300s
 
+echo ">> Installing kube-prometheus-stack (monitoring)"
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts > /dev/null 2>&1 || true
+retry helm repo update prometheus-community
+retry helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version 96.9.1 -n monitoring --create-namespace \
+  --set prometheus.prometheusSpec.podMonitorSelectorNilUsesHelmValues=false \
+  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
+  --set prometheus.prometheusSpec.ruleSelectorNilUsesHelmValues=false \
+  --set kubeControllerManager.enabled=false --set kubeScheduler.enabled=false --set kubeEtcd.enabled=false
+kubectl wait --for=condition=Ready pods --all -n monitoring --timeout=5m || true
+
 echo ">> Installing Kyverno (admission control)"
 helm repo add kyverno https://kyverno.github.io/kyverno/ > /dev/null 2>&1 || true
 retry helm repo update kyverno
