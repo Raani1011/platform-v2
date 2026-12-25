@@ -65,6 +65,13 @@ retry helm upgrade --install monitoring prometheus-community/kube-prometheus-sta
   --set kubeControllerManager.enabled=false --set kubeScheduler.enabled=false --set kubeEtcd.enabled=false
 kubectl wait --for=condition=Ready pods --all -n monitoring --timeout=5m || true
 
+echo ">> Installing Tempo (distributed tracing)"
+helm repo add grafana https://grafana.github.io/helm-charts > /dev/null 2>&1 || true
+retry helm repo update grafana
+retry helm upgrade --install tempo grafana/tempo --version 1.24.4 -n monitoring \
+  --set tempo.receivers.otlp.protocols.http.endpoint=0.0.0.0:4318 \
+  --set tempo.receivers.otlp.protocols.grpc.endpoint=0.0.0.0:4317
+
 echo ">> Installing Kyverno (admission control)"
 helm repo add kyverno https://kyverno.github.io/kyverno/ > /dev/null 2>&1 || true
 retry helm repo update kyverno

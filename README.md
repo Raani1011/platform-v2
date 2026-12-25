@@ -597,6 +597,27 @@ With steady traffic (2 req/s), ArgoCD's controller was paused (otherwise self-he
 - The alert cleared 5.5 minutes after the fix even though the 1h ratio was still 4× over the threshold. A single long window would have kept paging for 40+ minutes after recovery.
 - Cost: about 8 minutes of outage, roughly **4% of the monthly error budget**
 
+## Distributed Tracing (OpenTelemetry + Tempo)
+
+Every service is traced with **OpenTelemetry auto-instrumentation**, with no changes to application code. The container starts with `opentelemetry-instrument uvicorn ...`, which hooks into FastAPI, httpx and SQLAlchemy. All 15 OTel packages are pinned (API/SDK `1.45.2`, instrumentations `0.66b2`), and the versions were chosen by letting pip resolve them against all three services' requirements in a throwaway Python 3.14 container.
+
+- **Off by default:** the image sets `OTEL_TRACES_EXPORTER=none`, so tests and Docker Compose are unaffected
+- **On in Kubernetes:** the Helm chart (`tracing.enabled`) sets the exporter, a per-service `OTEL_SERVICE_NAME` and the Tempo endpoint
+- `/health` and `/metrics` are excluded from tracing
+- **Tempo** (chart 1.24.4, pinned) receives spans over OTLP/HTTP on port 4318 and is a Grafana data source (`gitops/monitoring/grafana-datasources.yaml`)
+
+**First trace: creating a note** (2 services, 12 spans, 405 ms):
+
+| Span | Duration |
+|---|---|
+| `notes-service POST /notes` | 99 ms (what the user waits for) |
+| `BackgroundTask send_event` | 306 ms (after the response is sent) |
+| `notifications-service POST /events` | 7 ms |
+
+The trace makes the design visible (the notification is sent after the user already has the response). It also exposed two things to investigate: about 300 ms spent between the two services, and missing database spans.
+
+**Known limitation:** the single-binary `grafana/tempo` chart is deprecated. It's fine for a local learning setup; production should use `tempo-distributed`.
+
 ## Cost-Conscious Approach
 
 - **Hybrid setup:** security and SRE work runs on local minikube for free. AWS is used only where real cloud resources are needed (about 8 of the 30 days).
