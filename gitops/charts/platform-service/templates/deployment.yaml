@@ -49,6 +49,17 @@ spec:
                   name: {{ .secretName }}
                   key: {{ .secretKey }}
             {{- end }}
+            {{- if .Values.tracing.enabled }}
+            # OpenTelemetry: switch tracing on and send spans to Tempo
+            - name: OTEL_TRACES_EXPORTER
+              value: otlp
+            - name: OTEL_SERVICE_NAME
+              value: {{ .Release.Name }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.tracing.endpoint | quote }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "deployment.environment={{ .Release.Namespace }}"
+            {{- end }}
           readinessProbe:
             httpGet:
               path: {{ .Values.healthPath }}

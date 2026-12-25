@@ -1,0 +1,11 @@
+# Extra Grafana data sources for kube-prometheus-stack (helm upgrade ... -f this file)
+grafana:
+  additionalDataSources:
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      url: http://tempo.monitoring.svc:3200
+      access: proxy
+      jsonData:
+        serviceMap:
+          datasourceUid: prometheus

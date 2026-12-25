@@ -47,3 +47,8 @@ slo:
   availabilityTarget: "99.5%"
   errorBudget: 0.005          # 1 - 0.995
   latencyThresholdSeconds: 0.25
+
+# OpenTelemetry tracing (spans go to Tempo over OTLP/HTTP)
+tracing:
+  enabled: true
+  endpoint: http://tempo.monitoring.svc:4318

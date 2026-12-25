@@ -1,6 +1,6 @@
 image:
   repository: registry.gitlab.com/raani1011/platform-v2/notes-service
-  tag: "af49b238@sha256:c2fece1bba27d3184cae7f0cde25442b94611a10b51865b068e273bffd1b001c"
+  tag: "e0da41f2@sha256:c9d9884a08b46d04a5a2816c5b469d7bd56bf5723c62075ad46bf7cedb9d6b06"
 
 env:
   DB_HOST: platform-v2-postgres.cpe2mmk4shjq.ap-south-1.rds.amazonaws.com
